@@ -1,0 +1,8 @@
+# 暫存產出（測試、--out 預設位置）
+.work/
+__pycache__/
+*.pyc
+.DS_Store
+
+# Modal 官方 skill：用 `modal skills install --claude -y` 安裝，版本跟著本機 modal 走，不進 git
+.claude/skills/modal/
