@@ -1,12 +1,13 @@
 # modal-cli
 
-用 [Modal](https://modal.com) 的雲端 CPU 跑本機跑不動或跑太慢的工作，並包裝成 [Claude Code](https://claude.com/claude-code) skill，讓 Claude 在對話中直接把工作丟上雲端執行。
+用 [Modal](https://modal.com) 的雲端 CPU 跑本機跑不動或跑太慢的工作，並包裝成 [Claude Code](https://claude.com/claude-code) skill，讓 Claude 在對話中直接把工作丟上雲端執行。另外也能挑選並呼叫 Modal 上的開源 LLM。
 
 - **一條指令丟上雲端**：把本機資料夾上傳到指定核數與記憶體的雲端容器，執行任意 shell 指令，即時看輸出，跑完把產出抓回本機。用法就像「換一台 64 核的機器跑 `make`」。
 - **一批工作同時跑**：參數掃描、一批 regression test、批次處理檔案這類彼此獨立的工作，分給很多容器同時跑，結果收回成一個 JSONL 檔。
+- **挑 LLM 來用**：列出 Modal 上可選的開源模型與即時價格，選一個直接問。
 - **按秒計費、跑完就關**：容器只在執行時存在。腳本預設把 CPU 用量鎖在你指定的核數，費用可以預期。
 
-> GPU 工作不在本專案範圍內，請參考 Modal 官方 skill（見[安裝](#安裝)）。
+> 自己寫 GPU 程式不在本專案範圍內，請參考 Modal 官方 skill（見[安裝](#安裝)）。
 
 ---
 
@@ -18,6 +19,7 @@
 - [快速開始](#快速開始)
 - [用法一：`run_cmd.py` 一條指令丟上雲端](#用法一run_cmdpy-一條指令丟上雲端)
 - [用法二：`fanout_template.py` 一批工作同時跑](#用法二fanout_templatepy-一批工作同時跑)
+- [用法三：`llm.py` 挑選並呼叫 LLM](#用法三llmpy-挑選並呼叫-llm)
 - [在 Claude Code 裡使用](#在-claude-code-裡使用)
 - [資源、上限與計費](#資源上限與計費)
 - [大檔案：Modal Volume](#大檔案modal-volume)
@@ -61,7 +63,7 @@ Modal 是無伺服器（serverless）運算平台：不用自己開機器、裝�
 | Python | 由 `uv` 自動準備，不用手動安裝；Modal CLI 建議用 3.12 |
 | Claude Code（選用） | 想讓 Claude 自動使用時才需要 |
 
-本專案在 macOS（Apple Silicon）、Modal client 1.7.0 上測試過。
+本專案在 macOS（Apple Silicon）、Modal client 1.7.1 上測試過。
 
 ## 安裝
 
@@ -72,7 +74,7 @@ cd modal-cli
 
 # 2. 安裝 Modal CLI（裝在 ~/.local/bin/modal）
 uv tool install --python 3.12 modal
-modal --version            # 應顯示 1.7.0 以上
+modal --version            # 應顯示 1.7.1 以上；太舊就 uv tool upgrade modal
 
 # 3. 登入 Modal（會開瀏覽器，按同意即可；token 存在 ~/.modal.toml）
 modal setup
@@ -236,13 +238,43 @@ image = (
 
 `add_local_*` 必須放在 image 定義的**最後**，後面不能再接 `apt_install` 或 `pip_install`。
 
+## 用法三：`llm.py` 挑選並呼叫 LLM
+
+```bash
+L=.claude/skills/modal-llm/scripts/llm.py
+uv run $L models                  # 按 token 計費的模型與價格，輸出價格由低到高
+uv run $L models --input image    # 只看能讀圖的
+uv run $L models --all            # 連同只能用專用 GPU 端點的模型
+```
+
+清單來自 `modal endpoint library`，價格來自 Modal 官網各模型頁，每次執行都即時抓取。
+
+要呼叫模型，先在自己的終端機做一次設定：
+
+```bash
+# 1. 建立呼叫用的 Proxy Token（secret 只顯示一次，不要貼進對話或 repo）
+modal workspace proxy-tokens create --name modal-llm
+export MODAL_PROXY_TOKEN_ID=wk-...
+export MODAL_PROXY_TOKEN_SECRET=ws-...
+
+# 2. 建立選好的模型的端點（按 token 計費，閒置不收費）
+modal endpoint create --shared --model zai-org/GLM-5.4
+
+# 3. 發問
+uv run $L ask --model zai-org/GLM-5.4 '用一句話解釋 FIFO'
+git diff | uv run $L ask --model zai-org/GLM-5.4 --stdin '找出這份 diff 的 bug'
+```
+
+> ⚠️ Modal 方案附贈的額度[不能用在按 token 計費的模型](https://modal.com/docs/guide/model-api-pricing)，會實際付費。
+
 ## 在 Claude Code 裡使用
 
-在本專案目錄啟動 Claude Code，`modal-cpu` skill 會自動載入。直接用自然語言描述需求即可，例如：
+在本專案目錄啟動 Claude Code，`modal-cpu` 與 `modal-llm` skill 會自動載入。直接用自然語言描述需求即可，例如：
 
 - 「把 `./proj` 丟到雲端用 16 核跑 `make test`，把 `logs/` 抓回來」
 - 「這 200 組參數各自跑一次模擬，用 Modal 平行跑」
 - 「本機跑這個太慢了，改用雲端 CPU」
+- 「Modal 上有哪些能讀圖的模型？列出價格」
 
 skill 裡規定了 Claude 要遵守的事項，包括：
 
@@ -298,6 +330,8 @@ modal volume put my-data ./big_input /input           # 上傳
 modal volume ls  my-data /
 modal volume get my-data /results ./.work/results     # 下載
 ```
+
+> Modal client 1.7.0 的 `volume get` 有 bug：下載資料夾時若本機目的地不存在，檔案會互相覆蓋。請用 1.7.1 以上。
 
 在 Python 程式中掛載：
 
@@ -369,6 +403,15 @@ modal app list --json          # 不應有 state 為 running 的 ephemeral App
 | 單件失敗 | ✅ 7 件成功、1 件錯誤寫入結果檔，結束碼 1 |
 | 收尾 | ✅ 測試後 `modal container list` 為空 |
 
+2026-12-26，Modal client 1.7.1：
+
+| 測試 | 結果 |
+|---|---|
+| `run_cmd.py` 上傳 → 執行 → 抓回、結束碼傳回 | ✅ |
+| `fanout_template.py --n 4` | ✅ 4 件成功 |
+| `llm.py models` | ✅ 20 個按 token 計費的模型都查到價格，約 2 秒 |
+| `llm.py ask` | ⚠️ 只用本機模擬伺服器測過（正常回應、429 重試、截斷、斷線、憑證錯誤），還沒呼叫過真的端點 |
+
 ## 專案結構
 
 ```
@@ -380,5 +423,8 @@ modal-cli/
     │   ├── SKILL.md                 # 給 Claude 看的操作規範
     │   ├── scripts/run_cmd.py       # 用法一：一條指令丟上雲端
     │   └── templates/fanout_template.py  # 用法二：平行展開範本
+    ├── modal-llm/                   # 本專案的 skill
+    │   ├── SKILL.md
+    │   └── scripts/llm.py           # 用法三：列出模型與價格、呼叫模型
     └── modal/                       # （不進 git）Modal 官方 skill，用 modal skills install --claude 安裝
 ```

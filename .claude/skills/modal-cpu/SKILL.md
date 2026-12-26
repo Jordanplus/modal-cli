@@ -11,7 +11,7 @@ Modal 是按秒計費的無伺服器運算平台：程式碼寫成 Python，`mod
 ## 1. 先確認環境（每個 session 第一次用時）
 
 ```bash
-modal --version          # 應 ≥ 1.7.0；沒有就：uv tool install --python 3.12 modal
+modal --version          # 應 ≥ 1.7.1；太舊：uv tool upgrade modal；沒有：uv tool install --python 3.12 modal
 modal token info         # 確認已登入；失敗代表還沒認證
 ```
 
@@ -79,7 +79,7 @@ modal run <專案>/my_sweep.py --n 100 --out .work/sweep/results.jsonl
 ```bash
 modal volume create my-data
 modal volume put my-data ./big_input /input        # 上傳
-modal volume get my-data /results ./.work/results  # 下載
+modal volume get my-data /results ./.work/results  # 下載（1.7.0 有檔案互相覆蓋的 bug，要 ≥ 1.7.1）
 modal volume ls my-data /
 ```
 
